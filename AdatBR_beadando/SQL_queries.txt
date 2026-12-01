@@ -1,0 +1,81 @@
+-- 1) Rendelések listája vevővel és végösszeggel (JOIN + aggregálás)
+SELECT r.rendeles_id, v.nev AS vevo, r.allapot,
+       SUM(t.mennyiseg * t.egysegar) AS vegosszeg
+FROM RENDELES r
+JOIN VEVO v ON v.vevokod = r.vevokod
+JOIN RENDELES_TETEL t ON t.rendeles_id = r.rendeles_id
+GROUP BY r.rendeles_id, v.nev, r.allapot
+ORDER BY r.rendeles_id;
+
+-- 2) Törzsvásárlók: akik legalább 2 rendelést adtak le (GROUP BY + HAVING)
+SELECT v.vevokod, v.nev, COUNT(*) AS rendelesek_szama
+FROM VEVO v JOIN RENDELES r ON r.vevokod = v.vevokod
+GROUP BY v.vevokod, v.nev
+HAVING COUNT(*) >= 2
+ORDER BY rendelesek_szama DESC;
+
+-- 3) Vevők, akik még soha nem rendeltek (NOT EXISTS)
+SELECT v.vevokod, v.nev
+FROM VEVO v
+WHERE NOT EXISTS (SELECT 1 FROM RENDELES r WHERE r.vevokod = v.vevokod);
+
+-- 4) Fizetési módonkénti forgalom a teljesített fizetésekre
+SELECT fm.megnevezes, COUNT(*) AS db, SUM(f.osszeg) AS osszesen
+FROM FIZETES f JOIN FIZETESI_MOD fm ON fm.mod_kod = f.mod_kod
+WHERE f.teljesitve = 1
+GROUP BY fm.megnevezes
+ORDER BY osszesen DESC;
+
+-- 5) A 3 legnépszerűbb termék eladott darabszám szerint
+SELECT * FROM (
+  SELECT te.nev, SUM(t.mennyiseg) AS eladott_db
+  FROM RENDELES_TETEL t JOIN TERMEK te ON te.cikkszam = t.cikkszam
+  JOIN RENDELES r ON r.rendeles_id = t.rendeles_id
+  WHERE r.allapot <> 'LEMONDVA'
+  GROUP BY te.nev
+  ORDER BY eladott_db DESC
+) WHERE ROWNUM <= 3;
+
+-- 6) Futáronként a kiszállított rendelések száma (LEFT JOIN: 0 is látszik)
+SELECT f.nev, COUNT(r.rendeles_id) AS kiszallitva
+FROM FELHASZNALO f
+LEFT JOIN RENDELES r ON r.futar_id = f.felhasznalo_id AND r.allapot = 'KISZALLITVA'
+WHERE f.szerepkor = 'FUTAR'
+GROUP BY f.nev;
+
+-- 7) Átlagosnál drágább termékek (alkérdés)
+SELECT nev, ar FROM TERMEK
+WHERE ar > (SELECT AVG(ar) FROM TERMEK)
+ORDER BY ar DESC;
+
+-- 8) Ütemezett rendelések az induláskori emlékeztetőhöz
+SELECT r.rendeles_id, v.nev, v.cim, r.kivant_idopont, r.megjegyzes
+FROM RENDELES r JOIN VEVO v ON v.vevokod = r.vevokod
+WHERE r.allapot = 'UTEMEZVE'
+ORDER BY r.kivant_idopont;
+
+-- 9) Készletriasztás: az alapanyagok, amelyek a küszöb alatt vannak
+SELECT nev, keszlet, riasztasi_kuszob, mertekegyseg
+FROM ALAPANYAG
+WHERE keszlet < riasztasi_kuszob;
+
+-- 10) Az 1-es rendelés állapotváltozásai időrendben (napló)
+SELECT n.idopont, n.elo_allapot, n.uj_allapot, f.nev AS ki
+FROM ALLAPOT_NAPLO n JOIN FELHASZNALO f ON f.felhasznalo_id = n.felhasznalo_id
+WHERE n.rendeles_id = 1
+ORDER BY n.idopont;
+
+-- 11) Kategóriánkénti bevétel (nem lemondott rendelések)
+SELECT k.nev AS kategoria, SUM(t.mennyiseg * t.egysegar) AS bevetel
+FROM RENDELES_TETEL t
+JOIN TERMEK te ON te.cikkszam = t.cikkszam
+JOIN KATEGORIA k ON k.kategoria_id = te.kategoria_id
+JOIN RENDELES r ON r.rendeles_id = t.rendeles_id
+WHERE r.allapot <> 'LEMONDVA'
+GROUP BY k.nev
+ORDER BY bevetel DESC;
+
+-- 12) Ellenőrzés: eltér-e a fizetés összege a tételek összegétől?
+SELECT f.rendeles_id, f.osszeg, o.vegosszeg
+FROM FIZETES f JOIN V_RENDELES_OSSZEG o ON o.rendeles_id = f.rendeles_id
+WHERE f.osszeg <> o.vegosszeg;
